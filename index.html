@@ -1589,6 +1589,15 @@ var XL = (function () {
 var XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 function saveFile(parts, name, mime, msgEl) {
   var blob = new Blob(parts, { type: mime });
+  if (window.claude && typeof window.claude.use === "function") {
+    window.claude.use("downloads").then(function (dl) {
+      if (!dl) { if (msgEl) msgEl.textContent = "در این نما ذخیرهٔ فایل ممکن نیست؛ از نسخهٔ نصبی یا فایل آفلاین استفاده کنید."; return; }
+      return dl.save({ filename: name, data: blob }).then(function () { if (msgEl) msgEl.textContent = "فایل «" + name + "» ذخیره شد."; }, function (e) {
+        if (msgEl) msgEl.textContent = e && e.code === "declined" ? "ذخیره لغو شد." : "ذخیرهٔ فایل انجام نشد؛ از نسخهٔ نصبی یا فایل آفلاین استفاده کنید.";
+      });
+    });
+    return;
+  }
   var standalone = (window.navigator && window.navigator.standalone) || (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches);
   try {
     if (standalone && typeof File !== "undefined" && navigator.canShare) {
