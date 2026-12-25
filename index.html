@@ -252,7 +252,39 @@ details.how summary{cursor:pointer;color:var(--accent);font-weight:600}
   .hb{grid-template-columns:1fr 96px}
   .hbt{grid-column:1 / -1;grid-row:2}
 }
-@media print{.tabs,.player,.filters,#theme{display:none}.card{break-inside:avoid}}
+/* ---- ارائه ---- */
+.actions{margin-top:10px;gap:8px;display:flex;flex-wrap:wrap}
+body.presenting{overflow:hidden}
+.deck{position:fixed;inset:0;z-index:100;background:var(--paper);display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+.stage{flex:1;overflow:auto;display:flex;align-items:stretch;justify-content:center;padding:18px max(14px,3vw)}
+.slide{display:none;width:100%;max-width:1100px;position:relative;background:var(--panel);border:1px solid var(--rule);border-top:3px solid var(--accent);border-radius:8px;padding:28px clamp(16px,4vw,48px) 40px;overflow:auto}
+.slide.on{display:block}
+.slide h2{font-size:clamp(1.2rem,2.6vw,1.8rem);margin-bottom:18px}
+.slide .tbl{font-size:clamp(.82rem,1.4vw,1rem)}
+.slide.cover{display:none;text-align:center;align-content:center}
+.slide.cover.on{display:grid;place-content:center;gap:10px}
+.slide.cover h1{font-size:clamp(1.8rem,5vw,3.2rem);margin:0}
+.slide .kicker{color:var(--accent);font-weight:800;letter-spacing:.02em}
+.slide .big{font-size:clamp(1.05rem,2.2vw,1.4rem);font-weight:600;margin:0}
+.slide .kpis b{font-size:clamp(1.3rem,3vw,2rem)}
+.two-col{columns:2;column-gap:32px}
+.two-col li{break-inside:avoid;margin-bottom:.6em}
+.pgno{position:absolute;bottom:10px;inset-inline-start:16px;font-size:.78rem;color:var(--ink2)}
+.deckbar{display:flex;gap:8px;align-items:center;padding:10px max(14px,3vw);border-top:1px solid var(--rule);background:var(--top)}
+.deckbar .sp{flex:1}
+.deckbar .btn:not(.primary){background:transparent;color:#e3eaf5;border-color:#2a3a5a}
+@media (max-width:860px){.two-col{columns:1}.slide{padding:20px 16px 36px}}
+@media print{
+  :root,:root[data-theme=light]{--paper:#fff;--panel:#fff;--panel2:#eef2f8;--rule:#cfd8e6;--ink:#0d1726;--ink2:#4a5870;--accent:#1554c0;--c1:#257de0;--c2:#f47230;--good:#0aac23;--crit:#dc3c3d;--warn:#5b5fd6}
+  body.presenting>*:not(#deck){display:none!important}
+  body.presenting .deck{position:static;display:block;padding:0}
+  body.presenting .deckbar{display:none}
+  body.presenting .stage{display:block;padding:0;overflow:visible}
+  body.presenting .slide,body.presenting .slide.cover{display:block!important;page-break-after:always;break-after:page;border:0;border-top:3px solid #1554c0;max-width:none;min-height:0;overflow:visible}
+  body.presenting .slide.cover{text-align:center;padding-top:25vh}
+  @page{size:A4 landscape;margin:12mm}
+}
+@media print{.tabs,.player,.filters,#theme,.deckbar{display:none}.card{break-inside:avoid}}
 
 </style>
 </head>
@@ -1473,6 +1505,292 @@ function evaluate(x) {
   return R;
 }
 
+
+/* ---------- خروجی اکسل (بدون کتابخانه، کاملاً آفلاین) ---------- */
+var XL = (function () {
+  var CRC = (function () { var t = [], c, n, k; for (n = 0; n < 256; n++) { c = n; for (k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  function crc32(b) { var c = 0xFFFFFFFF; for (var i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+  function utf8(s) {
+    if (typeof TextEncoder !== "undefined") return new TextEncoder().encode(s);
+    var u = unescape(encodeURIComponent(s)), a = new Uint8Array(u.length); for (var i = 0; i < u.length; i++) a[i] = u.charCodeAt(i); return a;
+  }
+  function zip(files) {
+    var parts = [], cd = [], off = 0;
+    function u16(v) { return [v & 255, (v >>> 8) & 255]; }
+    function u32(v) { return [v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255]; }
+    files.forEach(function (f) {
+      var name = utf8(f.name), data = utf8(f.data), crc = crc32(data);
+      var h = [].concat([0x50, 0x4b, 3, 4], u16(20), u16(0x0800), u16(0), u16(0), u16(0x21), u32(crc), u32(data.length), u32(data.length), u16(name.length), u16(0));
+      parts.push(new Uint8Array(h), name, data);
+      cd.push(new Uint8Array([].concat([0x50, 0x4b, 1, 2], u16(20), u16(20), u16(0x0800), u16(0), u16(0), u16(0x21), u32(crc), u32(data.length), u32(data.length), u16(name.length), u16(0), u16(0), u16(0), u16(0), u32(0), u32(off))), name);
+      off += h.length + name.length + data.length;
+    });
+    var cdLen = 0; cd.forEach(function (p) { cdLen += p.length; });
+    var end = new Uint8Array([].concat([0x50, 0x4b, 5, 6], u16(0), u16(0), u16(files.length), u16(files.length), u32(cdLen), u32(off), u16(0)));
+    return parts.concat(cd, [end]);
+  }
+  function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, ""); }
+  function col(i) { var s = ""; i++; while (i > 0) { var m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; }
+  /* سبک‌ها: 0 عادی، 1 سرتیتر، 2 عدد بی‌اعشار، 3 عدد دو رقم اعشار، 4 درصد، 5 متن پیچیده، 6 عنوان بزرگ، 7 هشدار */
+  var STYLES = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+    '<numFmts count="1"><numFmt numFmtId="164" formatCode="0.0%"/></numFmts>' +
+    '<fonts count="4"><font><sz val="11"/><name val="Tahoma"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Tahoma"/></font><font><b/><sz val="14"/><name val="Tahoma"/></font><font><b/><sz val="11"/><color rgb="FF5B5FD6"/><name val="Tahoma"/></font></fonts>' +
+    '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF0B1730"/><bgColor indexed="64"/></patternFill></fill></fills>' +
+    '<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left/><right/><top/><bottom style="thin"><color rgb="FFD3DCEA"/></bottom><diagonal/></border></borders>' +
+    '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
+    '<cellXfs count="8">' +
+    '<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1"><alignment vertical="top" readingOrder="2"/></xf>' +
+    '<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"><alignment horizontal="center" vertical="center" wrapText="1" readingOrder="2"/></xf>' +
+    '<xf numFmtId="3" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1"><alignment vertical="top"/></xf>' +
+    '<xf numFmtId="4" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1"><alignment vertical="top"/></xf>' +
+    '<xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1"><alignment vertical="top"/></xf>' +
+    '<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1" readingOrder="2"/></xf>' +
+    '<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"><alignment readingOrder="2"/></xf>' +
+    '<xf numFmtId="0" fontId="3" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1"><alignment vertical="top" wrapText="1" readingOrder="2"/></xf>' +
+    '</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
+  function sheetXml(sh) {
+    var x = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView rightToLeft="1" workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="18"/>';
+    if (sh.widths) { x += "<cols>"; sh.widths.forEach(function (w, i) { x += '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"/>'; }); x += "</cols>"; }
+    x += "<sheetData>";
+    sh.rows.forEach(function (row, r) {
+      x += '<row r="' + (r + 1) + '">';
+      row.forEach(function (c, ci) {
+        if (c == null || c === "") return;
+        var cell = (typeof c === "object") ? c : { v: c };
+        var ref = col(ci) + (r + 1), v = cell.v;
+        if (typeof v === "number" && isFinite(v)) x += '<c r="' + ref + '" s="' + (cell.s != null ? cell.s : 2) + '"><v>' + (+v.toPrecision(12)) + '</v></c>';
+        else if (v != null && v !== "" && !(typeof v === "number")) x += '<c r="' + ref + '" t="inlineStr" s="' + (cell.s != null ? cell.s : 5) + '"><is><t xml:space="preserve">' + esc(v) + '</t></is></c>';
+      });
+      x += "</row>";
+    });
+    x += "</sheetData></worksheet>";
+    return x;
+  }
+  function build(sheets) {
+    var files = [];
+    var ct = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>';
+    var wb = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>';
+    var rels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">';
+    sheets.forEach(function (s, i) {
+      ct += '<Override PartName="/xl/worksheets/sheet' + (i + 1) + '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>';
+      wb += '<sheet name="' + esc(s.name.slice(0, 31)) + '" sheetId="' + (i + 1) + '" r:id="rId' + (i + 1) + '"/>';
+      rels += '<Relationship Id="rId' + (i + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' + (i + 1) + '.xml"/>';
+      files.push({ name: "xl/worksheets/sheet" + (i + 1) + ".xml", data: sheetXml(s) });
+    });
+    ct += "</Types>"; wb += "</sheets></workbook>";
+    rels += '<Relationship Id="rId' + (sheets.length + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>';
+    files.unshift({ name: "[Content_Types].xml", data: ct },
+      { name: "_rels/.rels", data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>' },
+      { name: "xl/workbook.xml", data: wb }, { name: "xl/_rels/workbook.xml.rels", data: rels }, { name: "xl/styles.xml", data: STYLES });
+    return zip(files);
+  }
+  return { build: build };
+})();
+var XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+function saveFile(parts, name, mime, msgEl) {
+  var blob = new Blob(parts, { type: mime });
+  var standalone = (window.navigator && window.navigator.standalone) || (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches);
+  try {
+    if (standalone && typeof File !== "undefined" && navigator.canShare) {
+      var file = new File([blob], name, { type: mime });
+      if (navigator.canShare({ files: [file] })) { navigator.share({ files: [file], title: name }).catch(function () {}); return; }
+    }
+  } catch (e) {}
+  var url = URL.createObjectURL(blob);
+  var a = document.createElement("a"); a.href = url; a.download = name; a.rel = "noopener";
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(function () { URL.revokeObjectURL(url); }, 30000);
+  if (msgEl) msgEl.textContent = "فایل «" + name + "» ساخته شد. اگر دانلود شروع نشد، از مرورگر دیگری یا نسخهٔ نصب‌شده امتحان کنید.";
+}
+function todayFa() { try { return new Date().toLocaleDateString("fa-IR"); } catch (e) { return ""; } }
+function H(t) { return { v: t, s: 1 }; }
+function ruleSheet() {
+  var rows = [[H("ابزار"), H("بخش"), H("قاعده"), H("وضعیت تأیید"), H("منبع"), H("تاریخ منبع")]];
+  INSTR.forEach(function (i) {
+    [["elig", "شرایط"], ["caps", "سقف‌ها و اعداد"]].forEach(function (p) {
+      (i[p[0]] || []).forEach(function (it) {
+        var s = it.s && SOURCES[it.s] ? SOURCES[it.s] : null;
+        rows.push([i.name, p[1], it.r, it.warn ? { v: "! تأیید نشد", s: 7 } : "تأیید شد", s ? s.t : "", s ? s.ver : ""]);
+      });
+    });
+  });
+  return { name: "شرایط و سقف‌ها", widths: [22, 14, 80, 14, 50, 18], rows: rows };
+}
+function sourceSheet() {
+  var rows = [[H("کد"), H("عنوان"), H("مرجع"), H("نسخه یا تاریخ"), H("کیفیت منبع"), H("نشانی")]];
+  Object.keys(SOURCES).forEach(function (k) { var s = SOURCES[k]; rows.push([k, s.t, s.by || "", s.ver || "", s.q || "", s.url || ""]); });
+  return { name: "منابع", widths: [12, 60, 45, 20, 22, 40], rows: rows };
+}
+function compareSheet() {
+  var LBL = { "2": "لازم", "1": "بسته به نوع", "0": "لازم نیست", "-1": "! تأیید نشد" };
+  var rows = [[H("ابزار"), H("خانواده"), H("بازار"), H("به زبان ساده"), H("وضعیت اطلاعات")].concat(REQ_COLS.map(function (c) { return H(c.t); }))];
+  INSTR.forEach(function (i) {
+    rows.push([i.name, i.family, i.market, i.one || i.missing || "", i.status === "ok" ? INFO_ST.ok.t : "! " + INFO_ST[i.status].t].concat(REQ_COLS.map(function (c) { var v = String(i.req[c.k]); return v === "-1" ? { v: LBL[v], s: 7 } : LBL[v]; })));
+  });
+  return { name: "مقایسه ابزارها", widths: [26, 12, 20, 60, 20, 16, 16, 16, 16, 16, 16], rows: rows };
+}
+function routeResults(x) {
+  var res = evaluate(x), order = { ok: 0, cond: 1, check: 2, no: 3 };
+  res.sort(function (a, b) { return order[a.status] - order[b.status]; });
+  return { res: res, cap: capacity(x) };
+}
+function capLim(v, rm) { return v == null ? rm : (rm == null ? v : Math.min(v, rm)); }
+function routeWorkbook(x) {
+  var R = routeResults(x), cap = R.cap, amt = n0(x.amount);
+  var title = "ارزیابی مسیرهای تأمین مالی" + (x.company ? " — " + x.company : "");
+  var s1 = [[{ v: title, s: 6 }], ["تاریخ تهیه: " + todayFa() + " | آخرین بررسی منابع: " + LAST_CHECK], ["این فایل غربالگری اولیه است، نه نظر نهایی ناظر. همهٔ ارقام به میلیارد ریال است."], [], [H("ورودی"), H("مقدار")]];
+  FORM_DEF.forEach(function (g) { g.f.forEach(function (d) {
+    var v = x[d.k];
+    if (d.type === "select") { var o = d.o.filter(function (q) { return q[0] === v; })[0]; v = o ? o[1] : v; }
+    else if (d.type === "check") v = v ? "بله" : "خیر";
+    else if (typeof v === "number" && isNaN(v)) v = "";
+    s1.push([d.t, v == null ? "" : v]);
+  }); });
+  var s2 = [[{ v: "توان مالی شرکت (محاسبهٔ منطقی، نه قاعدهٔ مقرراتی)", s: 6 }], [], [H("شاخص"), H("مقدار (میلیارد ریال)"), H("کافی برای مبلغ موردنیاز؟"), H("روش محاسبه")]];
+  s2.push(["مبلغ موردنیاز", amt, "", ""]);
+  s2.push(["حداکثر منطقی — اصل در سررسید", cap.bullet ? cap.bullet.v : "", cap.bullet ? (cap.bullet.v >= amt ? "بله" : "خیر") : "داده کافی نیست", cap.bullet ? "محدودیت اصلی: " + cap.bullet.t : ""]);
+  s2.push(["حداکثر منطقی — اصل قسطی", cap.amort ? cap.amort.v : "", cap.amort ? (cap.amort.v >= amt ? "بله" : "خیر") : "داده کافی نیست", cap.amort ? "محدودیت اصلی: " + cap.amort.t : ""]);
+  s2.push([]); s2.push([H("محدودیت"), H("سقف (میلیارد ریال)"), H("کافی؟"), H("روش")]);
+  cap.items.forEach(function (i) { s2.push([i.t, i.v == null ? "—" : i.v, i.v == null ? "" : (i.v >= amt ? "بله" : "خیر"), i.how]); });
+  s2.push([]); s2.push([H("نسبت پس از تأمین"), H("مقدار"), H(""), H("توضیح")]);
+  s2.push(["پوشش سود (برابر)", cap.covAfter == null ? "—" : { v: cap.covAfter, s: 3 }, "", "حداقل مبنا " + fmt(cap.kCov, 1) + " برابر"]);
+  s2.push(["پوشش بازپرداخت — اصل در سررسید (برابر)", cap.dscrBullet == null ? "—" : { v: cap.dscrBullet, s: 3 }, "", "حداقل مبنا " + fmt(cap.dscr, 1) + " برابر"]);
+  s2.push(["پوشش بازپرداخت — اصل قسطی (برابر)", cap.dscrAmort == null ? "—" : { v: cap.dscrAmort, s: 3 }, "", ""]);
+  s2.push(["نسبت بدهی به دارایی", cap.levAfter == null ? "—" : { v: cap.levAfter, s: 4 }, "", "سقف مبنا " + fmt(cap.c * 100) + "٪"]);
+  s2.push(["سود سالانهٔ تأمین ÷ سود پیش از مالیات", cap.couponToPbt == null || isNaN(cap.couponToPbt) ? "—" : { v: cap.couponToPbt, s: 4 }, "", ""]);
+  cap.notes.forEach(function (n) { s2.push([{ v: n, s: 7 }]); });
+  s2.push([]); s2.push(["سود عملیاتی = سود پیش از مالیات + هزینهٔ مالی فعلی. جریان نقد مبنا = کمترینِ سال آخر و میانگین دو سال. معیار ۱٫۵ برابر پوشش سود از ابزار غربالگری خودتان است."]);
+  var s3 = [[H("ابزار"), H("وضعیت"), H("سقف مقرراتی تقریبی"), H("مبنای سقف مقرراتی"), H("سقف با توان مالی — سررسید"), H("سقف با توان مالی — قسطی"), H("دلایل")]];
+  R.res.forEach(function (r) {
+    var rm = r.regMax == null ? null : r.regMax;
+    var reasons = r.reasons.map(function (q) { return R_ICON[q.s] + " " + q.t; }).join("\n");
+    var st = ROUTE_ST[r.status].icon + " " + ROUTE_ST[r.status].t;
+    s3.push([r.name, st, rm == null ? "تعیین‌نشده" : rm, r.regWhy || "",
+      r.status === "no" ? "" : (capLim(cap.bullet ? cap.bullet.v : null, rm) == null ? "" : capLim(cap.bullet ? cap.bullet.v : null, rm)),
+      r.status === "no" ? "" : (capLim(cap.amort ? cap.amort.v : null, rm) == null ? "" : capLim(cap.amort ? cap.amort.v : null, rm)),
+      reasons]);
+  });
+  s3.push([]); s3.push(["نشانه‌ها: ✓ برقرار، ✕ برقرار نیست، ! تأیید نشد یا مشروط، ? نیازمند بررسی، i توضیح."]);
+  return [
+    { name: "خلاصه و ورودی‌ها", widths: [48, 30], rows: s1 },
+    { name: "توان مالی", widths: [44, 22, 22, 70], rows: s2 },
+    { name: "مسیرها", widths: [26, 16, 18, 40, 20, 20, 90], rows: s3 },
+    compareSheet(), ruleSheet(), sourceSheet()
+  ];
+}
+function safeName(s) { return String(s || "").replace(/[\\\/:*?"<>|]/g, "").trim().slice(0, 40); }
+function exportRoute(x, msg) {
+  var name = "ارزیابی-تامین-مالی" + (x.company ? "-" + safeName(x.company) : "") + ".xlsx";
+  saveFile(XL.build(routeWorkbook(x)), name.replace(/\s+/g, "-"), XLSX_MIME, msg);
+}
+function exportCompare(msg) {
+  saveFile(XL.build([compareSheet(), ruleSheet(), sourceSheet()]), "مقایسه-ابزارهای-تامین-مالی.xlsx", XLSX_MIME, msg);
+}
+
+/* ---------- حالت ارائه ---------- */
+function presentRoute(x) {
+  var R = routeResults(x), cap = R.cap, amt = n0(x.amount);
+  var slides = [];
+  function slide(title, kids, cls) { var s = el("section", { class: "slide " + (cls || "") }, [el("h2", { text: title })].concat(kids)); slides.push(s); return s; }
+  var co = x.company || "شرکت";
+  slides.push(el("section", { class: "slide cover" }, [
+    el("div", { class: "kicker", text: "ارزیابی مسیرهای تأمین مالی" }),
+    el("h1", { text: co }),
+    el("p", { class: "big", text: "نیاز: " + fmt(amt) + " میلیارد ریال، " + faDigits(x.years || 0) + " سال، نرخ " + faDigits(x.rate || 0) + "٪" }),
+    el("p", { class: "muted", text: "تاریخ تهیه: " + todayFa() + " | آخرین بررسی منابع: " + LAST_CHECK }),
+    el("p", { class: "muted small", text: "غربالگری اولیه بر پایهٔ ارقام واردشده؛ نظر نهایی ناظر یا ضامن نیست." })
+  ]));
+  var lo = cap.amort ? cap.amort.v : null, hi = cap.bullet ? cap.bullet.v : null;
+  var head = (hi == null && lo == null) ? "برای سنجش توان مالی، ارقام صورت‌های مالی کامل نیست." :
+    ((hi != null ? hi : lo) >= amt ? "مبلغ موردنیاز در حد توان پرداخت شرکت است" : "مبلغ موردنیاز از توان پرداخت شرکت بیشتر است");
+  var bars = el("div", { class: "hbars" });
+  var vals = cap.items.filter(function (i) { return i.v != null; });
+  var mx = Math.max(amt, vals.length ? Math.max.apply(null, vals.map(function (i) { return i.v; })) : 0) * 1.08 || 1;
+  cap.items.forEach(function (i) {
+    var row = el("div", { class: "hb" }); row.appendChild(el("div", { class: "hbl", text: i.t }));
+    var tr = el("div", { class: "hbt" });
+    if (i.v != null) { var b = el("span", { class: "hbb " + (i.v >= amt ? "good" : "short") }); b.style.width = Math.max(0.6, i.v / mx * 100).toFixed(1) + "%"; tr.appendChild(b); var m = el("span", { class: "hbm" }); m.style.insetInlineStart = (amt / mx * 100).toFixed(1) + "%"; tr.appendChild(m); }
+    row.appendChild(tr); row.appendChild(el("div", { class: "hbv", text: i.v == null ? "—" : fmt(i.v) + (i.v >= amt ? "  ✓" : "  ✕") })); bars.appendChild(row);
+  });
+  slide(head, [
+    el("div", { class: "kpis" }, [
+      el("div", {}, [el("span", { text: "مبلغ موردنیاز" }), el("b", { text: fmt(amt) })]),
+      el("div", { class: hi != null && hi >= amt ? "good" : "short" }, [el("span", { text: "حداکثر منطقی — اصل در سررسید" }), el("b", { text: hi == null ? "—" : fmt(hi) })]),
+      el("div", { class: lo != null && lo >= amt ? "good" : "short" }, [el("span", { text: "حداکثر منطقی — اصل قسطی" }), el("b", { text: lo == null ? "—" : fmt(lo) })])
+    ]), bars,
+    el("p", { class: "muted small", text: "خط‌چین = مبلغ موردنیاز. ارقام به میلیارد ریال. محاسبهٔ منطقی، نه قاعدهٔ مقرراتی." + (cap.bullet ? " محدودیت اصلی: " + cap.bullet.t + "." : "") })
+  ]);
+  var t = el("table", { class: "tbl" }), tb = el("tbody");
+  t.appendChild(el("thead", {}, [el("tr", {}, ["نسبت پس از تأمین", "مقدار", "مبنای مقایسه"].map(function (h) { return el("th", { scope: "col", text: h }); }))]));
+  [["پوشش سود", cap.covAfter == null ? "—" : fmt(cap.covAfter, 2) + " برابر", "حداقل " + fmt(cap.kCov, 1) + " برابر"],
+   ["پوشش بازپرداخت — اصل در سررسید", cap.dscrBullet == null ? "—" : fmt(cap.dscrBullet, 2) + " برابر", "حداقل " + fmt(cap.dscr, 1) + " برابر"],
+   ["پوشش بازپرداخت — اصل قسطی", cap.dscrAmort == null ? "—" : fmt(cap.dscrAmort, 2) + " برابر", "حداقل " + fmt(cap.dscr, 1) + " برابر"],
+   ["نسبت بدهی به دارایی", cap.levAfter == null ? "—" : fmt(cap.levAfter * 100, 1) + "٪", "سقف " + fmt(cap.c * 100) + "٪"],
+   ["سود سالانهٔ تأمین ÷ سود پیش از مالیات", cap.couponToPbt == null || isNaN(cap.couponToPbt) ? "—" : fmt(cap.couponToPbt * 100, 1) + "٪", ""]
+  ].forEach(function (r) { tb.appendChild(el("tr", {}, [el("th", { scope: "row", text: r[0] }), el("td", { text: r[1] }), el("td", { text: r[2] })])); });
+  t.appendChild(tb);
+  slide("وضعیت شرکت پس از این تأمین مالی", [t].concat(cap.notes.map(function (n) { return el("p", { class: "alert small", text: n }); })));
+  var good = R.res.filter(function (r) { return r.status === "ok" || r.status === "cond"; });
+  var t2 = el("table", { class: "tbl" }), tb2 = el("tbody");
+  t2.appendChild(el("thead", {}, [el("tr", {}, ["ابزار", "وضعیت", "سقف مقرراتی تقریبی", "سقف با توان مالی (سررسید / قسطی)", "نکتهٔ اصلی"].map(function (h) { return el("th", { scope: "col", text: h }); }))]));
+  good.forEach(function (r) {
+    var rm = r.regMax, b = capLim(cap.bullet ? cap.bullet.v : null, rm), a = capLim(cap.amort ? cap.amort.v : null, rm);
+    var key = r.reasons.filter(function (q) { return q.s !== "ok" && q.s !== "info"; })[0] || r.reasons[0];
+    tb2.appendChild(el("tr", {}, [el("th", { scope: "row", text: r.name }), el("td", { text: ROUTE_ST[r.status].icon + " " + ROUTE_ST[r.status].t }), el("td", { text: rm == null ? "تعیین‌نشده" : fmt(rm) }), el("td", { text: (b == null ? "—" : fmt(b)) + " / " + (a == null ? "—" : fmt(a)) }), el("td", { text: key ? R_ICON[key.s] + " " + key.t : "" })]));
+  });
+  if (!good.length) tb2.appendChild(el("tr", {}, [el("td", { colspan: "5", text: "با این ارقام، هیچ مسیری واجد شرایط یا مشروط نشد." })]));
+  t2.appendChild(tb2);
+  slide("مسیرهای شدنی (" + faDigits(good.length) + " از " + faDigits(R.res.length) + ")", [t2]);
+  var rest = R.res.filter(function (r) { return r.status === "check" || r.status === "no"; });
+  var ul = el("ul", { class: "plain two-col" });
+  rest.forEach(function (r) {
+    var key = r.reasons.filter(function (q) { return q.s === "no" || q.s === "unk"; })[0] || r.reasons[0];
+    ul.appendChild(el("li", {}, [el("b", { text: ROUTE_ST[r.status].icon + " " + r.name + ": " }), key ? key.t : ""]));
+  });
+  slide("مسیرهای نیازمند بررسی یا فاقد شرایط", [ul]);
+  var warn = [];
+  good.forEach(function (r) { var ins = BYID[r.id]; if (!ins) return; (ins.elig || []).concat(ins.caps || []).forEach(function (it) { if (it.warn) warn.push(ins.name + ": " + it.r); }); });
+  var wl = el("ul", { class: "plain" });
+  warn.slice(0, 8).forEach(function (w) { wl.appendChild(el("li", { class: "warnline" }, [el("span", { class: "wi", text: "!" }), w])); });
+  if (warn.length > 8) wl.appendChild(el("li", { class: "muted", text: "و " + faDigits(warn.length - 8) + " مورد دیگر در خروجی اکسل." }));
+  slide("فرض‌ها و موارد تأییدنشده", [
+    el("p", { text: "موارد زیر در منابع رسمی این نسخه تأیید نشده و پیش از تصمیم باید با متن روز تطبیق داده شود:" }),
+    warn.length ? wl : el("p", { class: "muted", text: "برای مسیرهای شدنی، مورد تأییدنشده‌ای ثبت نشده است." }),
+    el("ul", { class: "plain small muted" }, [
+      el("li", { text: "سقف مقرراتی تقریبی فقط از شرط‌هایی ساخته شده که عدد دارند." }),
+      el("li", { text: "توان مالی از سود، جریان نقد و نسبت بدهی واردشده حساب شده و معیارهای آن قاعدهٔ رسمی نیست." }),
+      el("li", { text: "آخرین بررسی منابع: " + LAST_CHECK + ". این ابزار خودکار به‌روز نمی‌شود." })
+    ])
+  ]);
+  openDeck(slides);
+}
+function openDeck(slides) {
+  var old = document.getElementById("deck"); if (old) old.remove();
+  var i = 0;
+  var deck = el("div", { id: "deck", class: "deck", role: "dialog", "aria-label": "حالت ارائه" });
+  var stage = el("div", { class: "stage" });
+  slides.forEach(function (s, k) { s.appendChild(el("div", { class: "pgno", text: faDigits(k + 1) + " / " + faDigits(slides.length) })); stage.appendChild(s); });
+  var prev = el("button", { type: "button", class: "btn", text: "قبلی" });
+  var next = el("button", { type: "button", class: "btn primary", text: "بعدی" });
+  var pr = el("button", { type: "button", class: "btn", text: "چاپ یا PDF" });
+  var cl = el("button", { type: "button", class: "btn", text: "بستن" });
+  var bar = el("div", { class: "deckbar" }, [cl, pr, el("span", { class: "sp" }), prev, next]);
+  deck.appendChild(stage); deck.appendChild(bar);
+  function show(n) { i = Math.max(0, Math.min(slides.length - 1, n)); slides.forEach(function (s, k) { s.classList.toggle("on", k === i); }); prev.disabled = i === 0; next.disabled = i === slides.length - 1; }
+  function close() { deck.remove(); document.body.classList.remove("presenting"); document.removeEventListener("keydown", key); }
+  function key(e) { if (e.key === "Escape") close(); else if (e.key === "ArrowLeft" || e.key === "PageDown" || e.key === " ") { e.preventDefault(); show(i + 1); } else if (e.key === "ArrowRight" || e.key === "PageUp") { e.preventDefault(); show(i - 1); } }
+  prev.addEventListener("click", function () { show(i - 1); });
+  next.addEventListener("click", function () { show(i + 1); });
+  cl.addEventListener("click", close);
+  pr.addEventListener("click", function () { window.print(); });
+  var x0 = null;
+  stage.addEventListener("touchstart", function (e) { x0 = e.touches[0].clientX; }, { passive: true });
+  stage.addEventListener("touchend", function (e) { if (x0 == null) return; var dx = e.changedTouches[0].clientX - x0; if (Math.abs(dx) > 50) show(dx > 0 ? i + 1 : i - 1); x0 = null; });
+  document.addEventListener("keydown", key);
+  document.body.appendChild(deck); document.body.classList.add("presenting");
+  show(0);
+}
+
 /* ---------- ماشین‌حساب هزینه ---------- */
 function costCalc(c) {
   var A = n0(c.amount), y = n0(c.years);
@@ -1633,7 +1951,7 @@ function renderCompare() {
   main.innerHTML = "";
   main.appendChild(el("section", { class: "intro" }, [
     el("h2", { text: "کدام ابزار برای کدام نیاز؟" }),
-    el("p", { text: "۱۸ راه تأمین مالی بنگاه در یک جدول. روی نام هر ابزار بزنید تا توضیح ساده، نمودار جریان پول و شرایط آن را ببینید. برای سنجش یک شرکت مشخص، به «انتخاب مسیر» بروید." })
+    el("p", { text: faDigits(INSTR.length) + " راه تأمین مالی بنگاه در یک جدول. روی نام هر ابزار بزنید تا توضیح ساده، نمودار جریان پول و شرایط آن را ببینید. برای سنجش یک شرکت مشخص، به «انتخاب مسیر» بروید." })
   ]));
   var fams = ["همه"]; INSTR.forEach(function (i) { if (fams.indexOf(i.family) < 0) fams.push(i.family); });
   var bar = el("div", { class: "filters", role: "group", "aria-label": "پالایش" });
@@ -1658,6 +1976,10 @@ function renderCompare() {
   bar.appendChild(chk("noGuar", "بدون نیاز قطعی به ضامن"));
   bar.appendChild(chk("noDil", "بدون ورود سهامدار جدید"));
   bar.appendChild(chk("noList", "بدون نیاز به پذیرش در بورس"));
+  var cmsg = el("span", { class: "muted small", "aria-live": "polite" });
+  var cx = el("button", { type: "button", class: "btn", text: "خروجی اکسل" });
+  cx.addEventListener("click", function () { exportCompare(cmsg); });
+  bar.appendChild(cx); bar.appendChild(cmsg);
   main.appendChild(bar);
   var tables = el("div");
   main.appendChild(tables);
@@ -1795,6 +2117,7 @@ function srcCard(ins) {
 /* ---------- صفحهٔ انتخاب مسیر ---------- */
 var FORM_DEF = [
   { g: "مشخصات شرکت", f: [
+    { k: "company", t: "نام شرکت (برای ارائه و اکسل؛ اختیاری)", type: "text" },
     { k: "form", t: "شکل حقوقی", type: "select", o: [["sahami_am", "سهامی عام"], ["sahami_khas", "سهامی خاص"], ["taavoni", "تعاونی"], ["public_nongov", "نهاد عمومی غیردولتی"], ["gov", "دستگاه دولتی"], ["municipality", "شهرداری"], ["other", "سایر"]] },
     { k: "listing", t: "وضعیت بورسی", type: "select", o: [["none", "پذیرفته نشده"], ["ifb", "فرابورس"], ["tse", "بورس تهران"]] },
     { k: "audit", t: "اظهارنظر حسابرس (آخرین سال)", type: "select", o: [["unqualified", "مقبول"], ["qualified", "مشروط"], ["adverse", "مردود"], ["disclaimer", "عدم اظهارنظر"], ["none", "حسابرسی نشده"]] },
@@ -1840,14 +2163,14 @@ var FORM_DEF = [
     { k: "dilution", t: "ورود سهامدار جدید را قبول دارد", type: "check" }
   ]}
 ];
-var SAMPLE = { form: "sahami_khas", listing: "none", audit: "qualified", rating: "none", paidUp: true, capital: "2000", mv: "", equity: "4500", sales: "7400", ocf1: "850", ocf2: "600", debt: "6200", assets: "9800", pbt: "1100", fincost: "300", pdue: "200", amount: "3000", years: "3", rate: "23", kcov: "", dscr: "", guar: "other", guarAmt: "5500", payGuar: false, goods: "3200", tangible: "2500", recv: "0", mortgage: "0", colType: "none", colVal: "", project: false, projCost: "", contracts: false, services: false, trading: false, commodity: "none", output: "", cdcOk: false, supply: true, dilution: false };
+var SAMPLE = { company: "شرکت نمونه (ساختگی)", form: "sahami_khas", listing: "none", audit: "qualified", rating: "none", paidUp: true, capital: "2000", mv: "", equity: "4500", sales: "7400", ocf1: "850", ocf2: "600", debt: "6200", assets: "9800", pbt: "1100", fincost: "300", pdue: "200", amount: "3000", years: "3", rate: "23", kcov: "", dscr: "", guar: "other", guarAmt: "5500", payGuar: false, goods: "3200", tangible: "2500", recv: "0", mortgage: "0", colType: "none", colVal: "", project: false, projCost: "", contracts: false, services: false, trading: false, commodity: "none", output: "", cdcOk: false, supply: true, dilution: false };
 var routeState = null;
 
 function readForm(f) {
   var x = {};
   FORM_DEF.forEach(function (g) { g.f.forEach(function (d) {
     var e = f.elements[d.k];
-    if (d.type === "select") x[d.k] = e.value;
+    if (d.type === "select" || d.type === "text") x[d.k] = e.value.trim();
     else if (d.type === "check") x[d.k] = e.checked;
     else x[d.k] = parseNum(e.value);
   }); });
@@ -1943,6 +2266,7 @@ function renderRoute() {
       var id = "f-" + d.k, inp;
       if (d.type === "select") { inp = el("select", { id: id, name: d.k }); d.o.forEach(function (o) { inp.appendChild(el("option", { value: o[0], text: o[1] })); }); fs.appendChild(el("label", { class: "fld", for: id }, [el("span", { text: d.t }), inp])); }
       else if (d.type === "check") { inp = el("input", { id: id, name: d.k, type: "checkbox" }); fs.appendChild(el("label", { class: "chk", for: id }, [inp, d.t])); }
+      else if (d.type === "text") { inp = el("input", { id: id, name: d.k, type: "text", maxlength: "80" }); fs.appendChild(el("label", { class: "fld", for: id }, [el("span", { text: d.t }), inp])); }
       else { inp = el("input", { id: id, name: d.k, type: "text", inputmode: "decimal", dir: "ltr" }); fs.appendChild(el("label", { class: "fld", for: id }, [el("span", { text: d.t }), inp])); }
     });
     f.appendChild(fs);
@@ -1961,6 +2285,7 @@ function renderRoute() {
       var e = f.elements[d.k];
       if (d.type === "check") e.checked = !!v[d.k];
       else if (d.type === "select") e.value = v[d.k] || d.o[0][0];
+      else if (d.type === "text") e.value = v[d.k] || "";
       else e.value = v[d.k] == null ? "" : v[d.k];
     }); });
   }
@@ -1988,6 +2313,13 @@ function renderRoute() {
     kp.appendChild(el("div", {}, [el("span", { text: "اصل و سود دوره (برای ضمانت)" }), el("b", { text: fmt(guaranteeNeed(x)) })]));
     kp.appendChild(el("div", {}, [el("span", { text: "مسیرهای شدنی یا مشروط" }), el("b", { text: faDigits(cnt.ok + cnt.cond) + " از " + faDigits(res.length) })]));
     top.appendChild(kp);
+    var msg = el("p", { class: "muted small", "aria-live": "polite" });
+    var bx = el("button", { type: "button", class: "btn primary", text: "خروجی اکسل" });
+    var bp = el("button", { type: "button", class: "btn", text: "حالت ارائه" });
+    bx.addEventListener("click", function () { exportRoute(x, msg); });
+    bp.addEventListener("click", function () { presentRoute(x); });
+    top.appendChild(el("div", { class: "player actions" }, [bp, bx]));
+    top.appendChild(msg);
     out.appendChild(fs.el);
     out.appendChild(top);
     res.forEach(function (r) {
