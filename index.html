@@ -252,6 +252,10 @@ details.how summary{cursor:pointer;color:var(--accent);font-weight:600}
   .hb{grid-template-columns:1fr 96px}
   .hbt{grid-column:1 / -1;grid-row:2}
 }
+.datastat{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin-bottom:8px;padding:6px 10px;border:1px solid var(--rule);border-radius:5px;background:var(--panel)}
+.datastat.good{border-inline-start:3px solid var(--good)}.datastat.bad{border-inline-start:3px solid var(--crit)}
+.datastat .btn{min-height:30px;padding:2px 10px;font-size:.8rem}
+.dnote{color:var(--ink2)}
 /* ---- ارائه ---- */
 .actions{margin-top:10px;gap:8px;display:flex;flex-wrap:wrap}
 body.presenting{overflow:hidden}
@@ -303,12 +307,13 @@ body.presenting{overflow:hidden}
   <a href="#regs"><span class="ti" aria-hidden="true">§</span>مقررات</a>
 </nav>
 <main id="main"></main>
-<footer>عددها به میلیارد ریال است مگر خلاف آن گفته شود. هر قاعده منبع و تاریخ دارد؛ بندهای علامت‌دار «!» در منابع این نسخه تأیید نشده‌اند. محاسبات برداشت یا محاسبهٔ خودم علامت خورده‌اند.</footer>
+<footer><div id="datastat" class="datastat" aria-live="polite"></div>عددها به میلیارد ریال است مگر خلاف آن گفته شود. هر قاعده منبع و تاریخ دارد؛ بندهای علامت‌دار «!» در منابع این نسخه تأیید نشده‌اند. محاسبات برداشت یا محاسبهٔ خودم علامت خورده‌اند.</footer>
 <script>
 /* ============================================================
    داده‌های داشبورد — برای به‌روزرسانی، فقط همین بخش را ویرایش کنید.
    هر قاعده منبع و تاریخ دارد. «دست‌دوم» یعنی متن از نسخهٔ بازنشرشده خوانده شده، نه از سایت مرجع.
    ============================================================ */
+var DATA_VERSION = 2026122601; /* با هر نسخهٔ تازهٔ بررسی‌شده یکی بالا برود */
 var LAST_CHECK = "۳۰ آذر ۱۴۰۵";
 
 var SOURCES = {
@@ -1768,7 +1773,7 @@ function presentRoute(x) {
     el("ul", { class: "plain small muted" }, [
       el("li", { text: "سقف مقرراتی تقریبی فقط از شرط‌هایی ساخته شده که عدد دارند." }),
       el("li", { text: "توان مالی از سود، جریان نقد و نسبت بدهی واردشده حساب شده و معیارهای آن قاعدهٔ رسمی نیست." }),
-      el("li", { text: "آخرین بررسی منابع: " + LAST_CHECK + ". این ابزار خودکار به‌روز نمی‌شود." })
+      el("li", { text: "آخرین بررسی منابع: " + LAST_CHECK + ". با هر بار باز شدن با اینترنت، نسخهٔ بررسی‌شدهٔ تازه دریافت می‌شود." })
     ])
   ]);
   openDeck(slides);
@@ -1826,6 +1831,83 @@ if (typeof module !== "undefined" && module.exports) {
    نمایش
    ============================================================ */
 var BYID = {}; INSTR.forEach(function (i) { BYID[i.id] = i; });
+
+/* ---------- به‌روزرسانی داده از فایل بررسی‌شده در GitHub ---------- */
+var DATA_URL = "https://amir6990.github.io/financing-dashboard/data.json";
+var DSTAT = { ver: DATA_VERSION, check: LAST_CHECK, from: "bundled", tried: null, ok: null, err: "", note: "" };
+function validData(d) {
+  try {
+    return !!(d && d.schema === 1 && typeof d.version === "number" && typeof d.last_check === "string" && d.sources && typeof d.sources === "object" &&
+      Array.isArray(d.instr) && d.instr.length >= 10 && d.instr.every(function (i) { return i && typeof i.id === "string" && typeof i.name === "string" && Array.isArray(i.src) && i.req && typeof i.status === "string"; }) &&
+      Array.isArray(d.req_cols) && Array.isArray(d.glossary) &&
+      d.instr.every(function (i) { return i.src.every(function (k) { return !!d.sources[k]; }); }));
+  } catch (e) { return false; }
+}
+function applyData(d, from) {
+  LAST_CHECK = d.last_check; SOURCES = d.sources; REQ_COLS = d.req_cols; INSTR = d.instr; GLOSSARY = d.glossary;
+  BYID = {}; INSTR.forEach(function (i) { BYID[i.id] = i; });
+  DSTAT.ver = d.version; DSTAT.check = d.last_check; DSTAT.from = from; DSTAT.note = d.note || "";
+  var lc = document.getElementById("lastcheck"); if (lc) lc.textContent = LAST_CHECK;
+}
+(function loadCached() {
+  try { var c = JSON.parse(localStorage.getItem("fd-data") || "null"); if (validData(c) && c.version > DATA_VERSION) applyData(c, "cache"); } catch (e) {}
+})();
+function nowFa() { try { return new Date().toLocaleString("fa-IR"); } catch (e) { return new Date().toISOString(); } }
+function checkOnline(rerender) {
+  if (typeof fetch !== "function") { DSTAT.ok = false; DSTAT.err = "مرورگر از دریافت داده پشتیبانی نمی‌کند"; drawDataStat(); return; }
+  DSTAT.tried = nowFa();
+  var ctl = typeof AbortController !== "undefined" ? new AbortController() : null;
+  var tm = setTimeout(function () { if (ctl) ctl.abort(); }, 10000);
+  fetch(DATA_URL + "?t=" + Date.now(), { cache: "no-store", signal: ctl ? ctl.signal : undefined }).then(function (r) {
+    if (!r.ok) throw new Error("پاسخ سرور " + r.status);
+    return r.json();
+  }).then(function (d) {
+    clearTimeout(tm);
+    if (!validData(d)) { DSTAT.ok = false; DSTAT.err = "فایل داده ناقص یا نامعتبر بود؛ نسخهٔ فعلی حفظ شد"; drawDataStat(); return; }
+    DSTAT.ok = true; DSTAT.err = "";
+    if (d.version > DSTAT.ver) {
+      try { localStorage.setItem("fd-data", JSON.stringify(d)); } catch (e) {}
+      applyData(d, "online"); DSTAT.err = ""; DSTAT.updated = true;
+      if (rerender) rerender();
+    }
+    drawDataStat();
+  }).catch(function (e) {
+    clearTimeout(tm);
+    DSTAT.ok = false; DSTAT.err = (e && e.name === "AbortError") ? "پاسخی در ۱۰ ثانیه نیامد" : ("دریافت نشد: " + (e && e.message ? e.message : String(e)));
+    drawDataStat();
+  });
+}
+function dataReport() {
+  return ["گزارش به‌روزرسانی داشبورد تأمین مالی",
+    "زمان: " + nowFa(),
+    "نسخهٔ داده: " + DSTAT.ver + " (منبع: " + ({ bundled: "داخل برنامه", cache: "ذخیرهٔ دستگاه", online: "دریافت تازه" }[DSTAT.from]) + ")",
+    "آخرین بررسی منابع: " + DSTAT.check,
+    "آخرین تلاش: " + (DSTAT.tried || "انجام نشد") + " — " + (DSTAT.ok === true ? "موفق" : DSTAT.ok === false ? "ناموفق" : "نامعلوم"),
+    DSTAT.err ? "خطا: " + DSTAT.err : "",
+    "نشانی داده: " + DATA_URL,
+    "صفحه: " + location.protocol + "//" + location.host + location.pathname,
+    "نصب‌شده: " + (((window.navigator && window.navigator.standalone) || (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches)) ? "بله" : "خیر"),
+    "مرورگر: " + navigator.userAgent].filter(Boolean).join("\n");
+}
+function drawDataStat() {
+  var box = document.getElementById("datastat"); if (!box) return;
+  box.innerHTML = "";
+  var st = DSTAT.ok === true ? (DSTAT.updated ? "به‌روز شد" : "به‌روز است") : DSTAT.ok === false ? "به‌روزرسانی ناموفق بود؛ آخرین نسخهٔ سالم نشان داده می‌شود" : "بررسی نشده";
+  box.className = "datastat " + (DSTAT.ok === false ? "bad" : DSTAT.ok === true ? "good" : "");
+  box.appendChild(el("span", { text: "داده‌ها: آخرین بررسی منابع " + DSTAT.check + " — " + st + (DSTAT.tried ? " (" + DSTAT.tried + ")" : "") }));
+  if (DSTAT.note && DSTAT.updated) box.appendChild(el("span", { class: "dnote", text: " تغییرات: " + DSTAT.note }));
+  var b = el("button", { type: "button", class: "btn ghost", text: "کپی گزارش" });
+  var msg = el("span", { class: "small" });
+  b.addEventListener("click", function () {
+    var t = dataReport();
+    function done() { msg.textContent = " کپی شد؛ آن را برای Claude بفرستید."; }
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(done, fallback); else fallback();
+    function fallback() { var ta = el("textarea", {}); ta.value = t; ta.style.position = "fixed"; ta.style.opacity = "0"; document.body.appendChild(ta); ta.select(); try { document.execCommand("copy"); done(); } catch (e) { msg.textContent = " کپی نشد."; } ta.remove(); }
+  });
+  var r = el("button", { type: "button", class: "btn ghost", text: "بررسی دوباره" });
+  r.addEventListener("click", function () { checkOnline(route); });
+  box.appendChild(r); box.appendChild(b); box.appendChild(msg);
+}
 var main = document.getElementById("main");
 function el(tag, attrs, kids) {
   var e = document.createElement(tag);
@@ -2413,7 +2495,7 @@ function renderRegs() {
   main.innerHTML = "";
   main.appendChild(el("section", { class: "intro" }, [
     el("h2", { text: "مقررات و منابع" }),
-    el("p", { text: "هر قاعده در این داشبورد به منبع و تاریخ وصل است. آخرین بررسی همهٔ منابع: " + LAST_CHECK + ". این فایل خودکار به‌روز نمی‌شود." })
+    el("p", { text: "هر قاعده در این داشبورد به منبع و تاریخ وصل است. آخرین بررسی همهٔ منابع: " + LAST_CHECK + ". با هر بار باز شدن با اینترنت، اگر نسخهٔ تازهٔ بررسی‌شده‌ای منتشر شده باشد دریافت می‌شود؛ هیچ عددی بی‌بررسی از سایت‌ها برداشته نمی‌شود." })
   ]));
   var c = el("div", { class: "card tablewrap" });
   c.appendChild(el("h3", { text: "منبع هر ابزار" }));
@@ -2469,6 +2551,8 @@ tbtn.addEventListener("click", function () { setTheme(document.documentElement.g
 document.getElementById("lastcheck").textContent = LAST_CHECK;
 window.addEventListener("hashchange", route);
 route();
+drawDataStat();
+if (/^https?:$/.test(location.protocol) || location.protocol === "file:") checkOnline(route);
 })();
 
 </script>
