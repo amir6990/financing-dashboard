@@ -1511,6 +1511,91 @@ function evaluate(x) {
 }
 
 
+
+/* ---------- نرخ مرجع بازار: اسناد خزانهٔ اسلامی (اخزا) از فایل منتشرشدهٔ Altis ---------- */
+var BONDS_URL = "https://amir6990.github.io/Signal/market/data/bonds.json";
+var MKT = { st: "idle", data: null, err: "", got: null };
+function validBonds(d) {
+  return !!(d && d.session && typeof d.session.jdate === "string" && typeof d.session.date === "number" && Array.isArray(d.akhza) && d.akhza.length &&
+    d.akhza.every(function (r) { return r && typeof r.sym === "string" && typeof r.days === "number" && typeof r.mat === "string"; }));
+}
+function slimBonds(d) {
+  return { jdate: d.session.jdate, date: d.session.date, src: d.src || "", builtAt: d.builtAt || "", face: d.face,
+    akhza: d.akhza.map(function (r) { return { sym: r.sym, mat: r.mat, days: r.days, close: r.close, trades: r.trades || 0, val: r.val || 0, ytm: r.ytm, simple: r.simple }; }) };
+}
+(function () { try { var c = JSON.parse(localStorage.getItem("fd-bonds") || "null"); if (c && Array.isArray(c.akhza) && c.jdate) { MKT.data = c; MKT.st = "cache"; MKT.got = c.gotAt || null; } } catch (e) {} })();
+function fetchBonds(cb) {
+  if (typeof fetch !== "function") { MKT.st = MKT.data ? "cache" : "fail"; MKT.err = "مرورگر از دریافت داده پشتیبانی نمی‌کند"; if (cb) cb(); return; }
+  var ctl = typeof AbortController !== "undefined" ? new AbortController() : null;
+  var tm = setTimeout(function () { if (ctl) ctl.abort(); }, 12000);
+  MKT.st = MKT.data ? "cache-loading" : "loading";
+  fetch(BONDS_URL + "?t=" + Date.now(), { cache: "no-store", signal: ctl ? ctl.signal : undefined }).then(function (r) {
+    if (!r.ok) throw new Error("پاسخ سرور " + r.status); return r.json();
+  }).then(function (d) {
+    clearTimeout(tm);
+    if (!validBonds(d)) throw new Error("ساختار فایل نامعتبر بود");
+    var s = slimBonds(d); s.gotAt = nowFa();
+    MKT.data = s; MKT.st = "ok"; MKT.err = ""; MKT.got = s.gotAt;
+    try { localStorage.setItem("fd-bonds", JSON.stringify(s)); } catch (e) {}
+    if (cb) cb();
+  }).catch(function (e) {
+    clearTimeout(tm);
+    MKT.st = MKT.data ? "cache" : "fail";
+    MKT.err = (e && e.name === "AbortError") ? "پاسخی در ۱۲ ثانیه نیامد" : (e && e.message ? e.message : String(e));
+    if (cb) cb();
+  });
+}
+function sessionAgeDays(dnum) {
+  var y = Math.floor(dnum / 10000), m = Math.floor(dnum / 100) % 100, dd = dnum % 100;
+  var t = Date.UTC(y, m - 1, dd), now = new Date(), n = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  return Math.round((n - t) / 86400000);
+}
+/* نزدیک‌ترین سررسیدِ معامله‌شده به مدت واردشده؛ میان چند نماد با یک سررسید، پرمعامله‌ترین */
+function nearestAkhza(data, years) {
+  var term = years * 365;
+  var rows = data.akhza.filter(function (r) { return r.trades > 0 && typeof r.ytm === "number" && isFinite(r.ytm) && r.days > 0; });
+  if (!rows.length || !(term > 0)) return { row: null, term: term, rows: rows };
+  rows.sort(function (a, b) { var da = Math.abs(a.days - term), db = Math.abs(b.days - term); return da !== db ? da - db : b.trades - a.trades; });
+  var tol = Math.max(60, 0.25 * term);
+  var within = rows.filter(function (r) { return Math.abs(r.days - term) <= tol; });
+  var liquid = within.filter(function (r) { return r.trades >= 3; });
+  var best = liquid.length ? liquid[0] : (within.length ? within[0] : rows[0]);
+  return { row: best, term: term, close: within.length > 0, tol: tol, rows: rows, maxDays: Math.max.apply(null, rows.map(function (r) { return r.days; })) };
+}
+function pct(v, d) { return fmt(v * 100, d == null ? 1 : d) + "٪"; }
+function refRateCard(x) {
+  var c = el("section", { class: "card refrate", id: "refrate" });
+  c.appendChild(el("div", { class: "res-head" }, [el("h3", { text: "نرخ مرجع بازار: اسناد خزانهٔ اسلامی (اخزا)" }), el("span", { class: "tag", text: "مرجع دولتی، نه هزینهٔ تأمین مالی شرکت" })]));
+  if (MKT.st === "loading") { c.appendChild(el("p", { class: "muted", text: "در حال دریافت آخرین بازده اخزا…" })); return c; }
+  if (!MKT.data) {
+    c.appendChild(el("p", { class: "alert small", text: "بازده اخزا دریافت نشد" + (MKT.err ? " (" + MKT.err + ")" : "") + ". بقیهٔ محاسبات با نرخ واردشدهٔ شما انجام می‌شود." }));
+    return c;
+  }
+  var d = MKT.data, age = sessionAgeDays(d.date), n = nearestAkhza(d, n0(x.years)), r = n0(x.rate) / 100;
+  var meta = "آخرین جلسهٔ معاملاتی در فایل: " + faDigits(d.jdate) + (age > 0 ? " (" + faDigits(age) + " روز پیش)" : "") + " — منبع: TSETMC از طریق Altis";
+  c.appendChild(el("p", { class: "small " + (age > 5 ? "alert" : "muted"), text: meta + (age > 5 ? ". این داده قدیمی است؛ Altis باید از داخل ایران باز شود تا به‌روز شود." : "") }));
+  if (MKT.st === "cache" && MKT.err) c.appendChild(el("p", { class: "small muted", text: "دریافت تازه ناموفق بود (" + MKT.err + ")؛ آخرین نسخهٔ دریافت‌شده" + (MKT.got ? " در " + MKT.got : "") + " نشان داده می‌شود." }));
+  if (!n.row) { c.appendChild(el("p", { class: "muted", text: "برای مقایسه، مدت تأمین مالی را وارد کنید." })); return c; }
+  if (!n.close) {
+    c.appendChild(el("p", { text: "سررسیدی نزدیک به مدت " + fmt(n0(x.years), 1) + " سال در اخزاهای معامله‌شده نیست. طولانی‌ترین سررسید معامله‌شده " + faDigits(n.maxDays) + " روز (حدود " + fmt(n.maxDays / 365, 1) + " سال) است و منحنی برای مدت شما امتداد داده نمی‌شود." }));
+  } else {
+    var b = n.row;
+    c.appendChild(el("div", { class: "kpis" }, [
+      el("div", {}, [el("span", { text: "بازده تا سررسید مؤثر سالانه (" + b.sym + ")" }), el("b", { text: pct(b.ytm) }), el("small", { text: "سررسید " + faDigits(b.mat) + "، " + faDigits(b.days) + " روز مانده، " + faDigits(b.trades) + " معامله" })]),
+      el("div", {}, [el("span", { text: "بازده سادهٔ سالانهٔ همان نماد" }), el("b", { text: pct(b.simple) }), el("small", { text: "قیمت پایانی " + fmt(b.close) + " ریال برای اسمی " + fmt(d.face) })]),
+      el("div", {}, [el("span", { text: "نرخ واردشدهٔ شما" }), el("b", { text: r > 0 ? pct(r) : "—" }), el("small", { text: r > 0 ? "اختلاف با بازده مؤثر: " + fmt((r - b.ytm) * 100, 1) + " واحد درصد؛ با بازده ساده: " + fmt((r - b.simple) * 100, 1) + " واحد درصد" : "" })])
+    ]));
+    if (r > 0 && r < b.ytm) c.appendChild(el("p", { class: "small", text: "نرخ واردشده از بازده اوراق دولتی با سررسید مشابه کمتر است. اوراق شرکتی معمولاً بازدهی بالاتر از اوراق دولتی می‌خواهند؛ اگر سود اسمی کمتر از بازار باشد، اوراق با کسر از قیمت اسمی فروخته می‌شود و هزینهٔ واقعی تأمین مالی بیش از نرخ واردشده است. این نتیجه‌گیری منطقی است، نه قاعدهٔ مقرراتی." }));
+  }
+  c.appendChild(el("details", { class: "how" }, [el("summary", { text: "این عددها چطور حساب شده؟" }), el("ul", {}, [
+    el("li", { text: "اخزا بدون کوپن است: بازده مؤثر = (اسمی ÷ قیمت پایانی) به توان (۳۶۵ ÷ روزهای مانده) منهای ۱؛ بازده ساده = (اسمی ÷ قیمت − ۱) × ۳۶۵ ÷ روزهای مانده. هر دو با قیمت پایانی محاسبه شده‌اند." }),
+    el("li", { text: "فقط نمادهایی که در آن جلسه معامله داشته‌اند به کار رفته‌اند. میان سررسیدهای نزدیک، نمادی با دست‌کم ۳ معامله ترجیح دارد تا یک معاملهٔ تکی یا بلوکی مبنا نشود." }),
+    el("li", { text: "نزدیک بودن یعنی فاصلهٔ سررسید با مدت شما حداکثر یک‌چهارم مدت یا ۶۰ روز باشد. نرخ شما هرگز خودکار تغییر نمی‌کند." }),
+    el("li", { text: "نرخ واردشده سود اسمی سالانه است و ممکن است با بازده مؤثر هم‌مبنا نباشد؛ برای همین اختلاف با هر دو مبنا نشان داده می‌شود." })
+  ])]));
+  return c;
+}
+
 /* ---------- خروجی اکسل (بدون کتابخانه، کاملاً آفلاین) ---------- */
 var XL = (function () {
   var CRC = (function () { var t = [], c, n, k; for (n = 0; n < 256; n++) { c = n; for (k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
@@ -2412,6 +2497,7 @@ function renderRoute() {
     top.appendChild(el("div", { class: "player actions" }, [bp, bx]));
     top.appendChild(msg);
     out.appendChild(fs.el);
+    out.appendChild(refRateCard(x));
     out.appendChild(top);
     res.forEach(function (r) {
       var c = el("section", { class: "card res res-" + r.status });
@@ -2433,6 +2519,7 @@ function renderRoute() {
     out.appendChild(el("p", { class: "muted small", text: "ضرایب توثیق از جدول‌های ۱ و ۲ دستورالعمل رتبه‌بندی اعتباری (۱۴۰۲/۰۵/۱۶) است و روی اصل و سود دوره اعمال شده است. سقف مقرراتی تقریبی فقط از شرط‌هایی که عدد دارند ساخته شده؛ «سقف با توان مالی» کمترینِ آن و نتیجهٔ بخش توان مالی است. پیش از هر تصمیم با متن روز دستورالعمل تطبیق دهید." }));
   }
   f.addEventListener("input", run); f.addEventListener("change", run);
+  if (MKT.st === "idle" || MKT.st === "cache") fetchBonds(function () { var cur = document.getElementById("refrate"); if (cur && routeState) cur.replaceWith(refRateCard(routeState)); });
   b1.addEventListener("click", function () { fill(SAMPLE); run(); });
   b2.addEventListener("click", function () { fill({}); run(); });
   fill(routeState ? toStr(routeState) : {});
