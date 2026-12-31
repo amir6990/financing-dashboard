@@ -1,4 +1,4 @@
-const C='bondlock-v1';const F=['./','index.html','setup.html','manifest.webmanifest','icon.png'];
+const C='bondlock-v2';const F=['./','index.html','setup.html','manifest.webmanifest','icon.png'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(C).then(c=>c.addAll(F)).then(()=>self.skipWaiting()))});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x.startsWith('bondlock-')&&x!==C).map(x=>caches.delete(x)))).then(()=>self.clients.claim()))});
 const net=(r,ms)=>new Promise((ok,no)=>{const t=setTimeout(()=>no(new Error('slow')),ms);fetch(r).then(x=>{clearTimeout(t);ok(x)},y=>{clearTimeout(t);no(y)})});
