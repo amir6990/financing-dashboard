@@ -1,0 +1,90 @@
+<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="انتشار اوراق"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#1240e0">
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon.png"><link rel="icon" href="icon.png">
+<title>تعیین رمز</title><style>body{margin:0;min-height:100vh;min-height:100dvh;display:grid;place-items:center;background:#f4f6fb;color:#14213d;font:16px/1.7 system-ui,-apple-system,Tahoma,sans-serif;padding:16px;box-sizing:border-box}
+@media(prefers-color-scheme:dark){body{background:#0d1324;color:#e6ebf7}.card{background:#151d33!important;border-color:#26324f!important}input{background:#0d1324;color:#e6ebf7}}
+.card{width:min(100%,360px);background:#fff;border:1px solid #dfe5f2;border-radius:16px;padding:24px;box-shadow:0 6px 24px rgba(18,64,224,.08)}
+h1{font-size:18px;margin:0 0 12px}p{margin:0 0 12px;font-size:14px}input[type=password]{width:100%;box-sizing:border-box;font:inherit;font-size:16px;padding:10px 12px;border:1px solid #c9d2e6;border-radius:10px;direction:ltr;text-align:left;margin-bottom:8px}
+label{display:flex;gap:8px;align-items:center;margin:8px 0 12px;font-size:14px}button{width:100%;min-height:44px;font:inherit;padding:10px;border:0;border-radius:10px;background:#1240e0;color:#fff}button:disabled{opacity:.6}
+#m{min-height:1.6em;font-size:14px;color:#b42318;margin-top:8px}a{color:#1240e0}textarea{width:100%;box-sizing:border-box;height:120px;font:12px/1.4 ui-monospace,monospace;direction:ltr;border:1px solid #c9d2e6;border-radius:10px;padding:8px;margin:8px 0}</style></head><body>
+<form class="card" id="f" autocomplete="off"><h1>تعیین رمز</h1>
+<p>رمزی بلند بسازید، دست‌کم ۱۲ نویسه؛ یک جملهٔ کوتاه که فقط خودتان بدانید خوب است. این رمز از این گوشی بیرون نمی‌رود و برای کسی، از جمله Claude، فرستاده نمی‌شود.</p>
+<input id="p1" type="password" autocomplete="new-password" aria-label="رمز" placeholder="رمز">
+<input id="p2" type="password" autocomplete="new-password" aria-label="تکرار رمز" placeholder="تکرار رمز">
+<button id="b" type="submit">ساختن کلید</button><div id="m" role="status"></div></form>
+<div class="card" id="out" hidden><h1>کلید ساخته شد</h1><p>متن زیر را کپی کنید و در چت برای Claude بفرستید. این متن خود رمز نیست و بدون رمز شما چیزی را باز نمی‌کند. رمز را هرگز در چت ننویسید.</p>
+<textarea id="t" readonly></textarea><button id="c" type="button">کپی متن</button><div id="m2" role="status" style="font-size:14px;margin-top:8px"></div></div>
+<script>// Shared crypto for the locked page. Runs in Safari and in Node (globalThis.crypto).
+const BK = (() => {
+  const S = globalThis.crypto.subtle;
+  const te = new TextEncoder();
+  const b64 = a => { let s = ''; const u = new Uint8Array(a); for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
+  const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+  const rnd = n => globalThis.crypto.getRandomValues(new Uint8Array(n));
+  const ITER = 600000;
+  const EC = { name: 'ECDH', namedCurve: 'P-256' };
+  async function pwKey(pw, salt, n) {
+    const base = await S.importKey('raw', te.encode(pw), 'PBKDF2', false, ['deriveKey']);
+    return S.deriveKey({ name: 'PBKDF2', salt, iterations: n, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  }
+  // Setup: new key pair, private key wrapped with the password. Returns the code to paste back.
+  async function makeCode(pw) {
+    const kp = await S.generateKey(EC, true, ['deriveBits']);
+    const pub = await S.exportKey('raw', kp.publicKey);
+    const priv = await S.exportKey('pkcs8', kp.privateKey);
+    const s = rnd(16), i = rnd(12);
+    const w = await S.encrypt({ name: 'AES-GCM', iv: i }, await pwKey(pw, s, ITER), priv);
+    const obj = { v: 1, p: b64(pub), w: b64(w), s: b64(s), i: b64(i), n: ITER };
+    const code = 'BK1.' + b64(te.encode(JSON.stringify(obj)));
+    await unwrap(obj, pw); // round trip check
+    return code;
+  }
+  function parseCode(code) {
+    const m = /BK1\.([A-Za-z0-9+/=]+)/.exec(code.replace(/\s+/g, ''));
+    if (!m) throw new Error('code');
+    const o = JSON.parse(new TextDecoder().decode(unb64(m[1])));
+    if (o.v !== 1 || !o.p || !o.w) throw new Error('code');
+    return o;
+  }
+  // Password -> private key (not extractable).
+  async function unwrap(k, pw) {
+    let priv;
+    try { priv = await S.decrypt({ name: 'AES-GCM', iv: unb64(k.i) }, await pwKey(pw, unb64(k.s), k.n), unb64(k.w)); }
+    catch (e) { throw new Error('bad'); }
+    return S.importKey('pkcs8', priv, EC, false, ['deriveBits']);
+  }
+  async function hk(shared, salt) {
+    const base = await S.importKey('raw', shared, 'HKDF', false, ['deriveKey']);
+    return S.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt, info: te.encode('bond-lock-v1') }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  }
+  // Build side: encrypt bytes for the owner's public key. Needs no password.
+  async function seal(k, bytes) {
+    const pub = await S.importKey('raw', unb64(k.p), EC, false, []);
+    const eph = await S.generateKey(EC, true, ['deriveBits']);
+    const shared = await S.deriveBits({ name: 'ECDH', public: pub }, eph.privateKey, 256);
+    const h = rnd(16), iv = rnd(12);
+    const c = await S.encrypt({ name: 'AES-GCM', iv }, await hk(shared, h), bytes);
+    return { v: 1, k: { w: k.w, s: k.s, i: k.i, n: k.n }, e: b64(await S.exportKey('raw', eph.publicKey)), h: b64(h), iv: b64(iv), c: b64(c) };
+  }
+  async function open(priv, a) {
+    const epub = await S.importKey('raw', unb64(a.e), EC, false, []);
+    const shared = await S.deriveBits({ name: 'ECDH', public: epub }, priv, 256);
+    try { return new Uint8Array(await S.decrypt({ name: 'AES-GCM', iv: unb64(a.iv) }, await hk(shared, unb64(a.h)), unb64(a.c))); }
+    catch (e) { throw new Error('stale'); }
+  }
+  return { makeCode, parseCode, unwrap, seal, open, b64, unb64 };
+})();
+
+const $=i=>document.getElementById(i);
+$('f').addEventListener('submit',async ev=>{ev.preventDefault();const a=$('p1').value,b=$('p2').value,m=$('m');m.textContent='';
+  if(a.length<12){m.textContent='رمز باید دست‌کم ۱۲ نویسه باشد.';return}
+  if(a!==b){m.textContent='دو رمز یکی نیستند.';return}
+  $('b').disabled=true;$('b').textContent='در حال ساختن…';
+  try{const code=await BK.makeCode(a);$('p1').value=$('p2').value='';$('t').value=code;$('f').hidden=true;$('out').hidden=false;}
+  catch(e){m.textContent='این مرورگر نمی‌تواند کلید بسازد.';$('b').disabled=false;$('b').textContent='ساختن کلید';}
+});
+$('c').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('t').value);$('m2').textContent='کپی شد.'}catch(e){$('t').select();$('m2').textContent='متن را نگه دارید و Copy را بزنید.'}});
+</script></body></html>
